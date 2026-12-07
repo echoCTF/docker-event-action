@@ -208,12 +208,19 @@ function handleDockerStartEvent(Actor) {
     if (final && final.firewall) processFirewallOps(final.firewall, containerPid);
 
     const ctablesEnv = { ...process.env };
-    ["player_id", "target_id", "team_id"].forEach(key => {
-      if (labels[key]) {
-        log(`${key}: ${labels[key]}`);
-        ctablesEnv[key] = labels[key];
+    const labelToEnv = {
+      player_id: "player_id",
+      target_id: "target_id",
+      team_id: "team_id",
+      ctf_audit_skip: "CTF_AUDIT_SKIP",
+    };
+
+    for (const [label, envName] of Object.entries(labelToEnv)) {
+      if (labels[label]) {
+        log(`${label}: ${labels[label]}`);
+        ctablesEnv[envName] = labels[label];
       }
-    });
+    }
 
     log(`Applying ctables to PID: ${containerPid}`);
     exec(`/usr/local/bin/ctables ${containerPid}`, { env: ctablesEnv }, logExec);
