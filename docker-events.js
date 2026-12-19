@@ -4,6 +4,7 @@ const { exec, execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { loadMasks, applyMaskedReplace } = require('./masks');
 
 const DEBUG = process.env.DEBUG === "1";
 const LOG_FILE = process.env.LOG_FILE || path.join(__dirname, 'app.log');
@@ -167,6 +168,7 @@ function handleDockerStartEvent(Actor) {
     const labels = data.Config.Labels || {};
     const containerRoot = `/proc/${data.State.Pid}/root`;
     const containerPid = data.State.Pid;
+    const maskSpecs = loadMasks(containerRoot);
 
     // Always show target name and PID
     log(`Target: ${data.Name}, PID: ${containerPid}`);
@@ -200,7 +202,13 @@ function handleDockerStartEvent(Actor) {
       }
       if (Array.isArray(final.fs.sed)) {
         final.fs.sed.forEach(op => {
-          replaceFileContents(path.join(containerRoot, op.file), op.src, op.dest);
+          const file = path.join(containerRoot, op.file);
+          const specs = maskSpecs.filter(s => s.file === op.file);
+          if (specs.length && applyMaskedReplace(file, specs, op.src, op.dest)) {
+            log(`Replaced masked content ${op.src} -> ${op.dest}: ${file}`);
+            return;
+          }
+          replaceFileContents(file, op.src, op.dest);
         });
       }
     }
