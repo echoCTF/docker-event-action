@@ -48,14 +48,29 @@ function loadMasks(containerRoot) {
   return Array.isArray(specs) ? specs : [];
 }
 
-// Replaces the masked form of src with the masked form of dest. Returns true when the file changed
+// Returns a copy of data with every occurrence of from replaced by to, or null when from is not in data
+function replaceBytes(data, from, to) {
+  const parts = [];
+  let pos = 0;
+  let idx;
+  while ((idx = data.indexOf(from, pos)) !== -1) {
+    parts.push(data.subarray(pos, idx), to);
+    pos = idx + from.length;
+  }
+  if (!parts.length) return null;
+  parts.push(data.subarray(pos));
+  return Buffer.concat(parts);
+}
+
+// Replaces the masked form of src with the masked form of dest, on raw bytes so binary files stay intact.
+// Returns true when the file changed
 function applyMaskedReplace(filePath, specs, src, dest) {
   if (!fs.existsSync(filePath)) return false;
-  const data = fs.readFileSync(filePath, 'utf8');
+  const data = fs.readFileSync(filePath);
   for (const spec of specs) {
-    const from = mask(spec, src);
-    if (data.includes(from)) {
-      fs.writeFileSync(filePath, data.split(from).join(mask(spec, dest)));
+    const out = replaceBytes(data, bytes(mask(spec, src)), bytes(mask(spec, dest)));
+    if (out) {
+      fs.writeFileSync(filePath, out);
       return true;
     }
   }
