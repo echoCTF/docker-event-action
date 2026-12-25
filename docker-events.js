@@ -143,9 +143,17 @@ docker.getEvents({ filters: { type: ["container"], event: ["start"] } }, (err, s
   if (err || !stream) return log(`[Failed to monitor host: ${err}]`);
   log("Docker event listener started.");
 
+  // Docker sends one JSON per line. A chunk can hold many lines, or a part of one
+  let buffer = '';
+  stream.setEncoding('utf8');
   stream.on('data', chunk => {
-    const { Actor } = JSON.parse(chunk.toString());
-    handleDockerStartEvent(Actor);
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    lines.filter(line => line.trim()).forEach(line => {
+      const { Actor } = JSON.parse(line);
+      handleDockerStartEvent(Actor);
+    });
   });
 });
 
