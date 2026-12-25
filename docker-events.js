@@ -33,11 +33,11 @@ if (args.length > 0) {
   const dockerTarget = args[0];
 
   if (dockerTarget.startsWith('tcp://')) {
-    const parsed = new url.URL(dockerTarget);
+    const parsed = new URL(dockerTarget);
     dockerOptions = {
       host: parsed.hostname,
       port: parsed.port,
-      protocol: parsed.protocol.replace(':', ''), // remove trailing ':'
+      protocol: 'http',
     };
   } else {
     dockerOptions = { socketPath: dockerTarget };
