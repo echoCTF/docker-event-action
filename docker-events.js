@@ -3,8 +3,8 @@ const Docker = require('dockerode');
 const { exec, execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-const { loadMasks, applyMaskedReplace } = require('./masks');
+const rootfs = require('./rootfs');
+const { loadMasks, replaceBytes, applyMaskedReplace } = require('./masks');
 
 const DEBUG = process.env.DEBUG === "1";
 const LOG_FILE = process.env.LOG_FILE || path.join(__dirname, 'app.log');
@@ -46,11 +46,6 @@ if (args.length > 0) {
 
 const docker = new Docker(dockerOptions);
 
-function hashFileSHA256(filePath) {
-  const data = fs.readFileSync(filePath);
-  return crypto.createHash('sha256').update(data).digest('hex');
-}
-
 // Logging helper
 function log(...args) {
   const message = args.join(' ');
@@ -72,12 +67,11 @@ function logExec(err, stdout, stderr) {
 }
 
 // Filesystem helpers
-function moveFile(src, dest) {
-  if (!fs.existsSync(src)) {
+function moveFile(containerRoot, src, dest) {
+  if (!rootfs.exists(containerRoot, src)) {
     log(`Source file does not exist, skipping move: ${src} -> ${dest}`);
     try {
-      fs.closeSync(fs.openSync(dest, 'w'));      // create empty file
-      fs.chmodSync(dest, 0o400);                 // set 0400 mode
+      rootfs.createEmpty(containerRoot, dest, 0o400);
       log(`Created empty file at ${dest} with mode 0400`);
     } catch (err) {
       log(`Failed to create file at ${dest}: ${err.message}`);
@@ -86,30 +80,26 @@ function moveFile(src, dest) {
   }
 
   try {
-    fs.renameSync(src, dest);
+    rootfs.rename(containerRoot, src, dest);
     log(`Moved ${src} -> ${dest}`);
   } catch (err) {
     log(`Failed to move ${src} -> ${dest}: ${err.message}`);
   }
 }
 
-function replaceFileContents(filePath, src, dest) {
-  if (!fs.existsSync(filePath)) {
+function replaceFileContents(containerRoot, filePath, src, dest) {
+  if (!rootfs.exists(containerRoot, filePath)) {
     log(`File does not exist, skipping replace ${src} -> ${dest}: ${filePath}`);
     return;
   }
 
   try {
-    const beforeHash = hashFileSHA256(filePath);
+    const out = replaceBytes(rootfs.read(containerRoot, filePath), Buffer.from(src, 'utf8'), Buffer.from(dest, 'utf8'));
 
-    const cmd = `sed -i 's/${src}/${dest}/g' ${filePath}`;
-    execSync(cmd, { stdio: 'pipe' });
-
-    const afterHash = hashFileSHA256(filePath);
-
-    if (beforeHash === afterHash) {
+    if (out === null) {
       log(`No replacements made for ${src} -> ${dest} in ${filePath}`);
     } else {
+      rootfs.replace(containerRoot, filePath, out);
       log(`Replaced content ${src} -> ${dest}: ${filePath}`);
     }
   } catch (err) {
@@ -197,18 +187,17 @@ function handleDockerStartEvent(Actor) {
     if (final && final.fs) {
       if (Array.isArray(final.fs.mv)) {
         final.fs.mv.forEach(op => {
-          moveFile(path.join(containerRoot, op.src), path.join(containerRoot, op.dest));
+          moveFile(containerRoot, op.src, op.dest);
         });
       }
       if (Array.isArray(final.fs.sed)) {
         final.fs.sed.forEach(op => {
-          const file = path.join(containerRoot, op.file);
           const specs = maskSpecs.filter(s => s.file === op.file);
-          if (specs.length && applyMaskedReplace(file, specs, op.src, op.dest)) {
-            log(`Replaced masked content ${op.src} -> ${op.dest}: ${file}`);
+          if (specs.length && applyMaskedReplace(containerRoot, op.file, specs, op.src, op.dest)) {
+            log(`Replaced masked content ${op.src} -> ${op.dest}: ${op.file}`);
             return;
           }
-          replaceFileContents(file, op.src, op.dest);
+          replaceFileContents(containerRoot, op.file, op.src, op.dest);
         });
       }
     }

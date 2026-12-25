@@ -9,7 +9,7 @@ For each container that starts, the script:
 
 * Inspects container metadata and labels.
 * Handles "treasures" encoded in container labels (base64 → JSON) to perform file system operations.
-* Moves or replaces files inside the container root filesystem.
+* Moves or replaces files inside the container root filesystem. Symlinks are resolved against the container root, so they cannot reach files of the host.
 * Applies firewall rules (`iptables`) inside the container namespace.
 * Logs container information and optionally executes `ctables` for further network configuration.
 

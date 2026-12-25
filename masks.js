@@ -1,5 +1,4 @@
-const fs = require('fs');
-const path = require('path');
+const rootfs = require('./rootfs');
 
 // Written at image build time by autoregister.yml, relative to the container root
 const SPEC_FILE = 'usr/local/lib/.masks.json';
@@ -40,11 +39,10 @@ function mask(spec, code) {
 
 // Reads the mask spec of a container and removes it from the container
 function loadMasks(containerRoot) {
-  const file = path.join(containerRoot, SPEC_FILE);
-  if (!fs.existsSync(file)) return [];
+  if (!rootfs.exists(containerRoot, SPEC_FILE)) return [];
   let specs = [];
-  try { specs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { specs = []; }
-  try { fs.unlinkSync(file); } catch (err) { /* ignore */ }
+  try { specs = JSON.parse(rootfs.read(containerRoot, SPEC_FILE).toString('utf8')); } catch (err) { specs = []; }
+  try { rootfs.unlink(containerRoot, SPEC_FILE); } catch (err) { /* ignore */ }
   return Array.isArray(specs) ? specs : [];
 }
 
@@ -64,17 +62,17 @@ function replaceBytes(data, from, to) {
 
 // Replaces the masked form of src with the masked form of dest, on raw bytes so binary files stay intact.
 // Returns true when the file changed
-function applyMaskedReplace(filePath, specs, src, dest) {
-  if (!fs.existsSync(filePath)) return false;
-  const data = fs.readFileSync(filePath);
+function applyMaskedReplace(containerRoot, filePath, specs, src, dest) {
+  if (!rootfs.exists(containerRoot, filePath)) return false;
+  const data = rootfs.read(containerRoot, filePath);
   for (const spec of specs) {
     const out = replaceBytes(data, bytes(mask(spec, src)), bytes(mask(spec, dest)));
     if (out) {
-      fs.writeFileSync(filePath, out);
+      rootfs.write(containerRoot, filePath, out);
       return true;
     }
   }
   return false;
 }
 
-module.exports = { mask, loadMasks, applyMaskedReplace };
+module.exports = { mask, loadMasks, replaceBytes, applyMaskedReplace };
